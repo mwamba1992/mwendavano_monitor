@@ -12,7 +12,7 @@ import { isPeriod } from './common/logic/time';
 import { dbOptions } from './db-options';
 import { ChecksService } from './health/checks.service';
 import { isJourneyPeriod, JourneyService } from './journey/journey.service';
-import { isJourneyApp } from './sources/journey';
+import { isJourneyApp, isJourneyPlatform } from './sources/journey';
 import { OverviewService } from './overview/overview.service';
 import { SourcesService } from './sources/sources.service';
 import { StaffService } from './staff/staff.service';
@@ -93,9 +93,9 @@ export class ApiController {
 
   /** Customer journey (read-only): where people drop off between install and order (Soko) or first sale (Mauzo). */
   @Get('journey')
-  getJourney(@CurrentStaff() s: AuthStaff, @Query('app') app?: string, @Query('period') period?: string) {
+  getJourney(@CurrentStaff() s: AuthStaff, @Query('app') app?: string, @Query('period') period?: string, @Query('platform') platform?: string) {
     if (!isJourneyApp(app)) throw new BadRequestException("app must be 'soko' or 'mauzo'");
-    return this.journey.report(s, app, isJourneyPeriod(period) ? period : '7d');
+    return this.journey.report(s, app, isJourneyPeriod(period) ? period : '7d', new Date(), isJourneyPlatform(platform) ? platform : null);
   }
 
   /** People who actually used each system today / 7 days / 30 days (read-only). */

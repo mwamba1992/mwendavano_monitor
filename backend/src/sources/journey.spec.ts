@@ -3,6 +3,23 @@ import { ago, funnelRows, mauzoPath, sokoPath } from '../journey/journey.service
 
 const d = new Date('2026-11-02T00:00:00Z');
 
+describe('journey platform filter', () => {
+  it('filters the funnel and visitors to one platform', () => {
+    expect(j.funnel('soko', null, 'ios').sql).toContain("platform = 'ios'");
+    expect(j.sokoVisitors(null, 10, 'android').sql).toContain("platform = 'android'");
+    expect(j.devicesByPlatform('soko', d).sql.trim()).toMatch(/^WITH\b/);
+  });
+  it('adds no filter for all phones', () => {
+    expect(j.funnel('soko', null).sql).not.toContain('platform =');
+  });
+  it('only accepts android and ios', () => {
+    expect(j.isJourneyPlatform('ios')).toBe(true);
+    expect(j.isJourneyPlatform('android')).toBe(true);
+    expect(j.isJourneyPlatform("ios' OR 1=1 --")).toBe(false);
+    expect(j.isJourneyPlatform('web')).toBe(false);
+  });
+});
+
 describe('journey query builders', () => {
   const all = [j.funnel('soko', d), j.funnel('mauzo', null), j.sokoVisitors(d, 50), j.sokoProducts(null, 15), j.installsBySource('soko', d), j.installsBySource('mauzo', null), j.mauzoShops(d, 100), j.journeyReady()];
 

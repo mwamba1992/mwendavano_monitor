@@ -84,23 +84,24 @@ export class JourneyService {
 
   constructor(private readonly sources: SourcesService) {}
 
-  async report(a: Actor, app: j.JourneyApp, period: JourneyPeriod, now = new Date()) {
+  async report(a: Actor, app: j.JourneyApp, period: JourneyPeriod, now = new Date(), platform: j.JourneyPlatform | null = null) {
     if (!canSeeNumbers(a, app)) throw new ForbiddenException('You do not have access to this system');
     const people = canSeePeople(a, app);
-    return this.cache.get(`${app}|${period}|${people}`, () => this.load(app, period, people, now));
+    return this.cache.get(`${app}|${period}|${people}|${platform ?? 'all'}`, () => this.load(app, period, people, now, platform));
   }
 
-  private async load(app: j.JourneyApp, period: JourneyPeriod, people: boolean, now: Date) {
+  private async load(app: j.JourneyApp, period: JourneyPeriod, people: boolean, now: Date, platform: j.JourneyPlatform | null = null) {
     const from = period === 'all' ? null : joinedFrom(period, now);
     const ready = (await this.sources.tryQuery<{ ready: boolean }>('inventory', j.journeyReady()))?.[0]?.ready ?? false;
-    const base = { app, period, from, ready, peopleHidden: !people };
-    if (!ready) return { ...base, funnel: [], sources: [], visitors: [], products: [], shops: [], failed: false };
+    const base = { app, period, platform, from, ready, peopleHidden: !people };
+    if (!ready) return { ...base, funnel: [], sources: [], visitors: [], products: [], shops: [], platforms: [], failed: false };
 
-    const [funnel, sources, list, products] = await Promise.all([
-      this.sources.tryQuery('inventory', j.funnel(app, from)),
+    const [funnel, sources, list, products, platforms] = await Promise.all([
+      this.sources.tryQuery('inventory', j.funnel(app, from, platform)),
       this.sources.tryQuery<{ source: string; devices: number }>('inventory', j.installsBySource(app, from)),
-      app === 'soko' ? this.sources.tryQuery('inventory', j.sokoVisitors(from, LIST_LIMIT)) : this.sources.tryQuery('inventory', j.mauzoShops(from, SHOP_LIMIT)),
+      app === 'soko' ? this.sources.tryQuery('inventory', j.sokoVisitors(from, LIST_LIMIT, platform)) : this.sources.tryQuery('inventory', j.mauzoShops(from, SHOP_LIMIT)),
       app === 'soko' ? this.sources.tryQuery('inventory', j.sokoProducts(from, PRODUCT_LIMIT)) : Promise.resolve([]),
+      this.sources.tryQuery<{ platform: string; devices: number }>('inventory', j.devicesByPlatform(app, from)),
     ]);
     const f = funnel?.[0] ?? {};
     const chain = app === 'soko' ? j.SOKO_FUNNEL : j.MAUZO_FUNNEL;
@@ -113,6 +114,7 @@ export class JourneyService {
       failed: !funnel || !sources || !list || !products,
       funnel: funnelRows(steps, counts),
       sources: sources ?? [],
+      platforms: platforms ?? [],
       visitors: app === 'soko' ? (list ?? []).map((r: any) => this.visitor(r, people)) : [],
       shops: app === 'mauzo' ? (list ?? []).map((r: any) => this.shop(r, people, now)) : [],
       products: (products ?? []).map((r: any) => ({ id: r.id, name: r.name ?? `Product #${r.id}`, shop: r.shop ?? '', views: r.views, viewers: r.viewers, adds: r.adds, orders: r.orders })),

@@ -14,6 +14,9 @@ const periods = [{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' },
 
 const app = ref<App>(route.query.app === 'mauzo' || !canSee('soko') ? 'mauzo' : 'soko')
 const period = ref(String(route.query.period ?? '7d'))
+const platforms = [{ id: '', label: 'All phones' }, { id: 'android', label: 'Android' }, { id: 'ios', label: 'iPhone' }] as const
+const platform = ref(String(route.query.platform ?? ''))
+const platformLabel = (p: string | null) => (p === 'ios' ? 'iPhone' : p === 'android' ? 'Android' : '—')
 const data = ref<any>(null)
 const error = ref('')
 const loading = ref(false)
@@ -38,7 +41,7 @@ const funnelHint = computed(() =>
 async function load() {
   loading.value = true
   try {
-    data.value = await get(`/journey?app=${app.value}&period=${period.value}`)
+    data.value = await get(`/journey?app=${app.value}&period=${period.value}${platform.value ? `&platform=${platform.value}` : ''}`)
     error.value = ''
   } catch (e) {
     if (e instanceof ApiError) error.value = e.message
@@ -47,8 +50,8 @@ async function load() {
   }
 }
 
-watch([app, period], () => {
-  router.replace({ query: { ...route.query, app: app.value, period: period.value } })
+watch([app, period, platform], () => {
+  router.replace({ query: { ...route.query, app: app.value, period: period.value, platform: platform.value || undefined } })
   data.value = null
   load()
 })
@@ -61,6 +64,9 @@ onMounted(load)
     <div class="head-tools">
       <div v-if="apps.length > 1" class="periods" role="group" aria-label="App">
         <button v-for="a in apps" :key="a.id" type="button" :class="{ on: app === a.id }" :aria-pressed="app === a.id" @click="app = a.id">{{ a.label }}</button>
+      </div>
+      <div class="periods" role="group" aria-label="Phone">
+        <button v-for="p in platforms" :key="p.id" type="button" :class="{ on: platform === p.id }" :aria-pressed="platform === p.id" @click="platform = p.id">{{ p.label }}</button>
       </div>
       <div class="periods" role="group" aria-label="Period">
         <button v-for="p in periods" :key="p.id" type="button" :class="{ on: period === p.id }" :aria-pressed="period === p.id" @click="period = p.id">{{ p.label }}</button>
@@ -77,6 +83,11 @@ onMounted(load)
   <p v-if="!data && loading" class="empty">Loading…</p>
 
   <template v-if="data?.ready">
+    <p v-if="data.platforms?.length" class="hint" style="margin: 0 0 12px">
+      Phones in this period:
+      <template v-for="(p, i) in data.platforms" :key="p.platform"><template v-if="i"> · </template><b>{{ platformLabel(p.platform) }}</b> {{ number(p.devices) }}</template>
+      <template v-if="platform && app === 'mauzo'"> · the shops list below always shows every phone</template>
+    </p>
     <section class="card" aria-labelledby="funnel-h">
       <div class="section-head"><h2 id="funnel-h">Funnel</h2><span class="hint">{{ funnelHint }}</span></div>
       <ol class="funnel">
@@ -101,7 +112,7 @@ onMounted(load)
             <thead><tr><th>Who</th><th>What they did</th><th>Came from</th><th>Last seen</th></tr></thead>
             <tbody>
               <tr v-for="v in data.visitors" :key="v.device">
-                <td class="strong nowrap">{{ v.who }}<small v-if="!v.signedIn" class="mono-small"> · {{ v.device }}</small></td>
+                <td class="strong nowrap">{{ v.who }}<small v-if="!v.signedIn" class="mono-small"> · {{ v.device }}</small><small class="sub">{{ platformLabel(v.platform) }}</small></td>
                 <td>{{ v.path }}<span v-if="v.ordered" class="pill" style="margin-left: 8px">Ordered</span></td>
                 <td class="nowrap">{{ v.source ? sourceLabel(v.source) : '—' }}</td>
                 <td class="nowrap">{{ timeAgo(v.lastAt) }}</td>

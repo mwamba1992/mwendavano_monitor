@@ -10,6 +10,11 @@ import { GLOBAL_AUTHENTICS_ID, invTs, phoneKey, Q, reviewPhoneSoko, TEST_SHOP_NA
 export type JourneyApp = 'soko' | 'mauzo';
 export const isJourneyApp = (v: unknown): v is JourneyApp => v === 'soko' || v === 'mauzo';
 
+/** Phone platform filter. Only these two literal values ever reach SQL. */
+export type JourneyPlatform = 'android' | 'ios';
+export const isJourneyPlatform = (v: unknown): v is JourneyPlatform => v === 'android' || v === 'ios';
+const platformSql = (p?: JourneyPlatform | null) => (p === 'android' || p === 'ios' ? `AND platform = '${p}'` : '');
+
 export interface FunnelStep {
   key: string;
   label: string;
@@ -68,11 +73,12 @@ const existingShopPhones = `(SELECT DISTINCT x.device_id FROM core.app_event x
       WHERE x.app = 'mauzo' AND ${invTs('b.registered_at')} < f.f - interval '1 hour')`;
 
 /** The app's events in the period, as CTE `e`. Uses $1 (period start) and, for Soko, $2 (review phone). */
-function eventsCte(app: JourneyApp, opts: { newOnly?: boolean } = {}): string {
+function eventsCte(app: JourneyApp, opts: { newOnly?: boolean; platform?: JourneyPlatform | null } = {}): string {
   return `e AS (SELECT device_id, event, buyer_id, business_id, props, platform, created_at AS t FROM core.app_event
       WHERE app = '${app}' AND ($1::timestamptz IS NULL OR created_at >= $1)
         AND device_id NOT IN ${excluded(app, '$2')}
-        ${opts.newOnly ? `AND device_id NOT IN ${existingShopPhones}` : ''})`;
+        ${opts.newOnly ? `AND device_id NOT IN ${existingShopPhones}` : ''}
+        ${platformSql(opts.platform)})`;
 }
 
 /** $1 period start; Soko adds $2, the App Review phone. Postgres refuses a parameter no SQL uses. */
@@ -80,9 +86,9 @@ const baseParams = (app: JourneyApp, from: Date | null): unknown[] => (app === '
 const next = (params: unknown[]) => `$${params.length + 1}`;
 
 /** Phones reaching each step in order: columns s0..sN, plus active_3 / active_daily for Mauzo. */
-export function funnel(app: JourneyApp, from: Date | null): Q {
+export function funnel(app: JourneyApp, from: Date | null, platform: JourneyPlatform | null = null): Q {
   const steps = app === 'soko' ? SOKO_FUNNEL : MAUZO_FUNNEL;
-  const ctes = [eventsCte(app, { newOnly: app === 'mauzo' })];
+  const ctes = [eventsCte(app, { newOnly: app === 'mauzo', platform })];
   steps.forEach((s, i) => {
     ctes.push(
       i === 0
@@ -107,10 +113,10 @@ const firstSource = (app: JourneyApp) => `LEFT JOIN LATERAL (SELECT x.props->>'s
       ORDER BY x.created_at LIMIT 1) src ON true`;
 
 /** Soko: the most recent phones with what each did in the period. */
-export function sokoVisitors(from: Date | null, limit: number): Q {
+export function sokoVisitors(from: Date | null, limit: number, platform: JourneyPlatform | null = null): Q {
   const params = baseParams('soko', from);
   return {
-    sql: `WITH ${eventsCte('soko')},
+    sql: `WITH ${eventsCte('soko', { platform })},
       d AS (SELECT device_id, min(t) AS first_at, max(t) AS last_at,
           count(*) FILTER (WHERE event = 'app_open')::int AS opens,
           count(DISTINCT props->>'product_id') FILTER (WHERE event = 'product_view')::int AS products,
@@ -156,6 +162,15 @@ export function sokoProducts(from: Date | null, limit: number): Q {
           WHERE oi.item_id = p.id AND w."orderSource" = 'ecommerce' AND ($1::timestamptz IS NULL OR ${invTs('w.created_at')} >= $1)) o ON true
       ORDER BY p.views DESC, p.adds DESC`,
     params: [...params, limit],
+  };
+}
+
+/** Phones that used the app in the period, per platform (android / ios). */
+export function devicesByPlatform(app: JourneyApp, from: Date | null): Q {
+  return {
+    sql: `WITH ${eventsCte(app)}
+      SELECT coalesce(platform, 'unknown') AS platform, count(DISTINCT device_id)::int AS devices FROM e GROUP BY 1 ORDER BY 2 DESC`,
+    params: baseParams(app, from),
   };
 }
 
