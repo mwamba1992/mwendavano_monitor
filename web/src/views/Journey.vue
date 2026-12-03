@@ -30,6 +30,7 @@ const sources = computed(() => {
   const total = list.reduce((n, s) => n + s.devices, 0)
   return list.map((s) => ({ ...s, pct: total ? Math.round((s.devices / total) * 100) : 0 }))
 })
+const notFound = computed(() => (data.value?.searches ?? []).filter((t: any) => t.noResult > 0).length)
 const shops = computed(() => (data.value?.shops ?? []).filter((s: any) => !noSaleOnly.value || s.call))
 const toCall = computed(() => (data.value?.shops ?? []).filter((s: any) => s.call).length)
 const funnelHint = computed(() =>
@@ -169,13 +170,14 @@ onMounted(load)
       <div class="section-head"><h2 id="prod-h">Most viewed products</h2><span class="hint">Orders are Soko orders that included the product</span></div>
       <div class="scroll">
         <table style="min-width: 560px">
-          <thead><tr><th>Product</th><th>Shop</th><th class="right">Views</th><th class="right">Viewers</th><th class="right">Added to cart</th><th class="right">Orders</th></tr></thead>
+          <thead><tr><th>Product</th><th>Shop</th><th class="right">Views</th><th class="right">Viewers</th><th class="right">In stock</th><th class="right">Added to cart</th><th class="right">Orders</th></tr></thead>
           <tbody>
             <tr v-for="p in data.products" :key="p.id">
               <td class="strong">{{ p.name }}</td>
               <td>{{ p.shop }}</td>
               <td class="mono right">{{ number(p.views) }}</td>
               <td class="mono right">{{ number(p.viewers) }}</td>
+              <td class="mono right"><span v-if="p.stock === 0" class="pill warn">Sold out</span><template v-else-if="p.stock !== null && p.stock !== undefined">{{ number(p.stock) }}</template><template v-else>—</template></td>
               <td class="mono right">{{ number(p.adds) }}</td>
               <td class="mono right">{{ number(p.orders) }}</td>
             </tr>
@@ -183,6 +185,32 @@ onMounted(load)
         </table>
       </div>
       <p v-if="!data.products.length" class="empty">No product was viewed in this period.</p>
+    </section>
+
+    <section v-if="app === 'soko'" class="card" aria-labelledby="search-h">
+      <div class="section-head">
+        <h2 id="search-h">What people search for</h2>
+        <span class="hint">App and website, all phones. Words only: nobody is linked to a search.</span>
+      </div>
+      <p v-if="!data.searchReady" class="notice">Search words appear once the API update is live and the Monitor may read <code>core.search_term_day</code>.</p>
+      <template v-else>
+        <p class="hint">Searches that found nothing come first: that is what buyers want and Sokoni doesn't sell yet<template v-if="notFound"> ({{ notFound }} words)</template>.</p>
+        <div class="scroll">
+          <table style="min-width: 520px">
+            <thead><tr><th>Search</th><th class="right">Times</th><th class="right">Found nothing</th><th>Where</th><th>Last</th></tr></thead>
+            <tbody>
+              <tr v-for="t in data.searches" :key="t.term">
+                <td class="strong">{{ t.term }}</td>
+                <td class="mono right">{{ number(t.searches) }}</td>
+                <td class="mono right"><span v-if="t.noResult" class="pill warn">{{ number(t.noResult) }}</span><template v-else>0</template></td>
+                <td class="nowrap">{{ [t.app && 'App', t.web && 'Website'].filter(Boolean).join(' · ') }}</td>
+                <td class="nowrap">{{ shortDate(t.lastDay) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="!data.searches.length" class="empty">No searches in this period yet.</p>
+      </template>
     </section>
   </template>
 </template>

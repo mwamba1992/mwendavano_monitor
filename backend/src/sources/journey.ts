@@ -213,6 +213,35 @@ export function mauzoShops(from: Date | null, limit: number): Q {
 }
 
 /** Whether core.app_event exists and monitor_ro may read it (before the deploy step, it may not). */
+/**
+ * What Sokoni buyers searched for (core.search_term_day: words and daily counts only,
+ * no person). Words that found nothing come first, as they are what we don't sell yet.
+ */
+export function searchTerms(from: Date | null, limit: number): Q {
+  return {
+    sql: `SELECT term, sum(searches)::int AS searches, sum(no_result)::int AS no_result,
+        bool_or(channel = 'app') AS app, bool_or(channel = 'web') AS web, max(day)::text AS last_day
+      FROM core.search_term_day
+      WHERE ($1::timestamptz IS NULL OR day >= ($1::timestamptz AT TIME ZONE 'Africa/Dar_es_Salaam')::date)
+      GROUP BY term
+      ORDER BY sum(no_result) DESC, sum(searches) DESC, term
+      LIMIT $2`,
+    params: [from, limit],
+  };
+}
+
+/** Pieces in stock for the given products (null when the Monitor can't read stock). */
+export const stockOf = (ids: number[]): Q => ({
+  sql: `SELECT st."itemId" AS id, COALESCE(sum(st.quantity), 0)::int AS stock
+    FROM core.item_stock st WHERE st."itemId" = ANY($1::int[]) AND st.deleted_at IS NULL GROUP BY st."itemId"`,
+  params: [ids],
+});
+
+export const searchReady = (): Q => ({
+  sql: `SELECT CASE WHEN to_regclass('core.search_term_day') IS NULL THEN false ELSE has_table_privilege(current_user, 'core.search_term_day', 'SELECT') END AS ready`,
+  params: [],
+});
+
 export const journeyReady = (): Q => ({
   sql: `SELECT CASE WHEN to_regclass('core.app_event') IS NULL THEN false ELSE has_table_privilege(current_user, 'core.app_event', 'SELECT') END AS ready`,
   params: [],

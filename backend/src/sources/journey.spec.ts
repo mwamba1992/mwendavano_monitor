@@ -21,7 +21,7 @@ describe('journey platform filter', () => {
 });
 
 describe('journey query builders', () => {
-  const all = [j.funnel('soko', d), j.funnel('mauzo', null), j.sokoVisitors(d, 50), j.sokoProducts(null, 15), j.installsBySource('soko', d), j.installsBySource('mauzo', null), j.mauzoShops(d, 100), j.journeyReady()];
+  const all = [j.funnel('soko', d), j.funnel('mauzo', null), j.sokoVisitors(d, 50), j.sokoProducts(null, 15), j.installsBySource('soko', d), j.installsBySource('mauzo', null), j.mauzoShops(d, 100), j.journeyReady(), j.searchTerms(d, 40), j.searchTerms(null, 40), j.stockOf([1, 2]), j.searchReady()];
 
   it('only ever builds SELECTs (WITH ... SELECT)', () => {
     for (const x of all) {
@@ -65,6 +65,15 @@ describe('journey query builders', () => {
   it('knows its apps', () => {
     expect(j.isJourneyApp('soko')).toBe(true);
     expect(j.isJourneyApp('cargo')).toBe(false);
+  });
+});
+
+describe('search words', () => {
+  it('puts words that found nothing first and reads only counts', () => {
+    const r = j.searchTerms(d, 40);
+    expect(r.sql).toMatch(/ORDER BY sum\(no_result\) DESC/);
+    expect(r.sql).not.toMatch(/buyer|device|ip/i);
+    expect(r.params).toEqual([d, 40]);
   });
 });
 

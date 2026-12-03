@@ -11,6 +11,7 @@ export const isJourneyPeriod = (v: unknown): v is JourneyPeriod => v === '7d' ||
 const LIST_LIMIT = 50;
 const SHOP_LIMIT = 100;
 const PRODUCT_LIMIT = 15;
+const SEARCH_LIMIT = 40;
 const DAY_MS = 86400_000;
 const TZ = 'Africa/Dar_es_Salaam';
 
@@ -94,15 +95,20 @@ export class JourneyService {
     const from = period === 'all' ? null : joinedFrom(period, now);
     const ready = (await this.sources.tryQuery<{ ready: boolean }>('inventory', j.journeyReady()))?.[0]?.ready ?? false;
     const base = { app, period, platform, from, ready, peopleHidden: !people };
-    if (!ready) return { ...base, funnel: [], sources: [], visitors: [], products: [], shops: [], platforms: [], failed: false };
+    if (!ready) return { ...base, funnel: [], sources: [], visitors: [], products: [], shops: [], platforms: [], searches: [], searchReady: false, failed: false };
 
-    const [funnel, sources, list, products, platforms] = await Promise.all([
+    const searchOk = app === 'soko' && ((await this.sources.tryQuery<{ ready: boolean }>('inventory', j.searchReady()))?.[0]?.ready ?? false);
+    const [funnel, sources, list, products, platforms, searches] = await Promise.all([
       this.sources.tryQuery('inventory', j.funnel(app, from, platform)),
       this.sources.tryQuery<{ source: string; devices: number }>('inventory', j.installsBySource(app, from)),
       app === 'soko' ? this.sources.tryQuery('inventory', j.sokoVisitors(from, LIST_LIMIT, platform)) : this.sources.tryQuery('inventory', j.mauzoShops(from, SHOP_LIMIT)),
       app === 'soko' ? this.sources.tryQuery('inventory', j.sokoProducts(from, PRODUCT_LIMIT)) : Promise.resolve([]),
       this.sources.tryQuery<{ platform: string; devices: number }>('inventory', j.devicesByPlatform(app, from)),
+      searchOk ? this.sources.tryQuery('inventory', j.searchTerms(from, SEARCH_LIMIT)) : Promise.resolve(null),
     ]);
+    const ids = (products ?? []).map((r: any) => Number(r.id)).filter((n: number) => Number.isInteger(n));
+    const stockRows = ids.length ? await this.sources.tryQuery<{ id: number; stock: number }>('inventory', j.stockOf(ids)) : null;
+    const stock = stockRows ? new Map(stockRows.map((r) => [Number(r.id), Number(r.stock)])) : null;
     const f = funnel?.[0] ?? {};
     const chain = app === 'soko' ? j.SOKO_FUNNEL : j.MAUZO_FUNNEL;
     const extra = app === 'mauzo' ? j.MAUZO_ACTIVE : [];
@@ -117,7 +123,9 @@ export class JourneyService {
       platforms: platforms ?? [],
       visitors: app === 'soko' ? (list ?? []).map((r: any) => this.visitor(r, people)) : [],
       shops: app === 'mauzo' ? (list ?? []).map((r: any) => this.shop(r, people, now)) : [],
-      products: (products ?? []).map((r: any) => ({ id: r.id, name: r.name ?? `Product #${r.id}`, shop: r.shop ?? '', views: r.views, viewers: r.viewers, adds: r.adds, orders: r.orders })),
+      products: (products ?? []).map((r: any) => ({ id: r.id, name: r.name ?? `Product #${r.id}`, shop: r.shop ?? '', views: r.views, viewers: r.viewers, adds: r.adds, orders: r.orders, stock: stock ? (stock.get(Number(r.id)) ?? 0) : null })),
+      searchReady: searchOk,
+      searches: (searches ?? []).map((r: any) => ({ term: r.term, searches: r.searches, noResult: r.no_result, app: r.app, web: r.web, lastDay: r.last_day })),
     };
   }
 
